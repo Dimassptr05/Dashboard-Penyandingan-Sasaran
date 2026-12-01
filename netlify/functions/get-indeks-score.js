@@ -15,36 +15,60 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-// 26 Indikator Penilaian sesuai seluruh kolom biru (#83cceb, kolom E–AX) pada Sheet1.
-// 20 indikator memiliki kolom Kategori sumber; 6 indikator lainnya tetap dibaca nilainya dengan status belum terklasifikasi.
-const INDICATOR_SPECS = [
-  { name: "Persentase Penyederhanaan Struktur Organisasi", catname: null },
-  { name: "Tingkat Capaian Sistem Kerja untuk Penyederhanaan Birokrasi", catname: "Kategori Tingkat Capaian Sistem Kerja untuk Penyederhanaan Birokrasi" },
-  { name: "Tingkat Maturitas SPIP", catname: "Kategori Tingkat Maturitas SPIP" },
-  { name: "Tingkat Keberhasilan Pembangunan ZI", catname: null },
-  { name: "Nilai SAKIP", catname: "Kategori Nilai SAKIP" },
-  { name: "Indeks Perencanaan Pembangunan", catname: "Kategori Indeks Perencanaan Pembangunan" },
-  { name: "Tingkat Implementasi Kebijakan Arsitektur SPBE", catname: "Kategori Tingkat Implementasi Kebijakan Arsitektur SPBE" },
-  { name: "Tingkat Digitalisasi Arsip", catname: "Kategori Tingkat Digitalisasi Arsip" },
-  { name: "Indikator Kinerja Pelaksanaan Anggaran", catname: "Kategori Indikator Kinerja Pelaksanaan Anggaran" },
-  { name: "Indeks Pengelolaan Aset", catname: "Kategori Indeks Pengelolaan Aset" },
-  { name: "Tingkat tindak lanjut pengaduan masyarakat (LAPOR) yang sudah diselesaikan", catname: "Kategori Tingkat tindak lanjut pengaduan masyarakat (LAPOR) yang sudah diselesaikan" },
-  { name: "Indeks Kualitas Kebijakan", catname: "Kategori Indeks Kualitas Kebijakan" },
-  { name: "Indeks Reformasi Hukum", catname: "Kategori Indeks Reformasi Hukum" },
-  { name: "Indeks Pembangunan Statistik", catname: "Kategori Indeks Pembangunan Statistik" },
-  { name: "Indeks Tata Kelola Pengadaan", catname: "Kategori Indeks Tata Kelola Pengadaan" },
-  { name: "Indeks Sistem Merit", catname: "Kategori Indeks Sistem Merit" },
-  { name: "Indeks Pelayanan Publik", catname: "Kategori Indeks Pelayanan Publik" },
-  { name: "Tingkat Kepatuhan Standar Pelayanan Publik", catname: "Kategori Tingkat Kepatuhan Standar Pelayanan Publik" },
-  { name: "Indeks SPBE", catname: null },
-  { name: "Capaian Prioritas Nasional", catname: "Kategori Capaian Prioritas Nasional" },
-  { name: "Capaian IKU Kementerian/Lembaga", catname: null },
-  { name: "Opini BPK", catname: null },
-  { name: "Tindak Lanjut Rekomendasi", catname: null },
-  { name: "Indeks BerAkhlak", catname: "Kategori Indeks BerAkhlak" },
-  { name: "Survei Penilaian Integritas", catname: "Kategori Survei Penilaian Integritas" },
-  { name: "Survei Kepuasan Masyarakat", catname: "Kategori Survei Kepuasan Masyarakat" }
-];
+// Kolom non-indikator yang dilewati saat deteksi otomatis indikator dari header Sheet1.
+const EXCLUDED_HEADERS = new Set([
+  "no",
+  "nama instansi",
+  "kategori instansi",
+  "rencana aksi pembangunan rb general",
+  "tingkat implementasi rencana aksi rb general"
+]);
+
+// Batas akhir blok indikator RB General pada Sheet1 (kolom setelah ini adalah IKU Makro / RB Tematik / Total).
+const STOP_HEADERS = new Set([
+  "capaian iku makro",
+  "total rb general",
+  "total rb tematik",
+  "indeks rb"
+]);
+
+function isCategoryHeader(header) {
+  const h = String(header || "").trim().toLowerCase();
+  return h.startsWith("kategori ") || h === "kategori" || /^catatan(\s*\/\s*kategori)?$/.test(h);
+}
+
+/**
+ * Deteksi otomatis seluruh kolom indikator (dan kolom kategori/catatan pendampingnya)
+ * langsung dari header Sheet1 sehingga penambahan/rename indikator di Google Sheets
+ * langsung tampil di dashboard tanpa perlu hardcode atau deploy ulang.
+ */
+function discoverIndicators(headers, nameIdx) {
+  const startIdx = nameIdx + 1;
+  let endIdx = headers.length;
+  for (let i = startIdx; i < headers.length; i++) {
+    if (STOP_HEADERS.has(headers[i].toLowerCase())) {
+      endIdx = i;
+      break;
+    }
+  }
+
+  const indicators = [];
+  for (let i = startIdx; i < endIdx; i++) {
+    const h = headers[i];
+    const lower = h.toLowerCase();
+    if (!h || EXCLUDED_HEADERS.has(lower) || isCategoryHeader(h)) continue;
+
+    let c = -1;
+    let catname = null;
+    if (i + 1 < endIdx && isCategoryHeader(headers[i + 1])) {
+      c = i + 1;
+      catname = headers[i + 1];
+      i++;
+    }
+    indicators.push({ v: i, c, name: h, catname });
+  }
+  return indicators;
+}
 
 let fallbackBaseline = null;
 try {
@@ -283,6 +307,12 @@ function classifyCategory(indicatorName, rawCategory) {
     return "below";
   }
 
+  // Model maturitas fase (mis. Indeks Kapabilitas Kelembagaan): Terdefinisi / Terkelola / Adaptif = Baik+
+  if (lower.includes("fase")) {
+    if (lower.includes("adaptif") || lower.includes("terkelola") || lower.includes("terdefinisi")) return "good";
+    if (lower.includes("rintisan") || lower.includes("berkembang")) return "below";
+  }
+
   // Klasifikasi ordinal umum (periksa label negatif/cukup lebih dulu agar tidak tertukar dengan "Baik")
   if (
     lower.includes("tidak baik") ||
@@ -327,20 +357,10 @@ function parseSheetRows(rows) {
     throw new Error("Header wajib 'Nama Instansi' tidak ditemukan pada sheet Indeks Score.");
   }
 
-  const indicators = [];
-  const missingHeaders = [];
-  for (const spec of INDICATOR_SPECS) {
-    const v = headers.indexOf(spec.name);
-    const c = spec.catname ? headers.indexOf(spec.catname) : -1;
-    if (v === -1 || (spec.catname && c === -1)) {
-      missingHeaders.push(spec.name);
-    } else {
-      indicators.push({ v, c, name: spec.name, catname: spec.catname });
-    }
-  }
+  const indicators = discoverIndicators(headers, nameIdx);
 
-  if (indicators.length < INDICATOR_SPECS.length) {
-    throw new Error(`Header indikator tidak lengkap (${indicators.length}/${INDICATOR_SPECS.length}). Hilang: ${missingHeaders.join(", ")}`);
+  if (indicators.length === 0) {
+    throw new Error("Tidak ada kolom indikator yang terdeteksi pada sheet Indeks Score.");
   }
 
   const parsedRows = [];
@@ -431,7 +451,7 @@ async function fetchSheetRowsAPI(spreadsheetId, sheetName, token, apiKey) {
   return JSON.parse(res.body).values || [];
 }
 
-exports.INDICATOR_SPECS = INDICATOR_SPECS;
+exports.discoverIndicators = discoverIndicators;
 exports.parseCSV = parseCSV;
 exports.parseScoreValue = parseScoreValue;
 exports.inferInstansiType = inferInstansiType;
