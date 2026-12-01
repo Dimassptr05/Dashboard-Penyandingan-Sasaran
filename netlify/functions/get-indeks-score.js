@@ -58,6 +58,7 @@ function discoverIndicators(headers, nameIdx) {
     const lower = h.toLowerCase();
     if (!h || EXCLUDED_HEADERS.has(lower) || isCategoryHeader(h)) continue;
 
+    const v = i;
     let c = -1;
     let catname = null;
     if (i + 1 < endIdx && isCategoryHeader(headers[i + 1])) {
@@ -65,7 +66,7 @@ function discoverIndicators(headers, nameIdx) {
       catname = headers[i + 1];
       i++;
     }
-    indicators.push({ v: i, c, name: h, catname });
+    indicators.push({ v, c, name: h, catname });
   }
   return indicators;
 }

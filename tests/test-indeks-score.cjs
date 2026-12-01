@@ -62,6 +62,13 @@ async function run() {
       body.indicators.some(x => /Indeks Kapabilitas Kelembagaan/i.test(x.name)),
       "Indikator Indeks Kapabilitas Kelembagaan harus terdeteksi otomatis dari Sheet1"
     );
+    // Pastikan kolom nilai (v) dan kolom kategori (c) tidak pernah menunjuk indeks yang sama, dan nilai numerik terbaca
+    for (const ind of body.indicators) {
+      if (ind.c !== -1) assert.notEqual(ind.v, ind.c, `Indeks v dan c tidak boleh sama pada ${ind.name}`);
+    }
+    const ikkIdx = body.indicators.findIndex(x => /Indeks Kapabilitas Kelembagaan/i.test(x.name));
+    const anriRow = body.rows.find(r => r[0] === "Arsip Nasional Republik Indonesia");
+    assert.ok(anriRow && anriRow[1][ikkIdx][0] === 4.02, `Skor IKK ANRI harus 4.02, dapat ${anriRow && anriRow[1][ikkIdx][0]}`);
     assert.equal(typeof body.isFallback, "boolean");
 
     // Cek 87 entri IPP B- - Baik dengan Catatan semuanya 'below'
