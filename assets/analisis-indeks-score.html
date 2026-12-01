@@ -30,12 +30,6 @@
     <div class="tab-panel active" id="panelInst">
       <div class="toolbar">
         <label class="toolbar-field">
-          <span>Instansi</span>
-          <select id="selectInst" class="readable-select" aria-label="Pilih instansi">
-            <option value="all">Semua instansi</option>
-          </select>
-        </label>
-        <label class="toolbar-field">
           <span>Kategori Instansi</span>
           <select id="selectInstType" class="readable-select" aria-label="Filter kategori instansi">
             <option value="all">Semua kategori instansi</option>
@@ -44,6 +38,12 @@
             <option value="Provinsi">Provinsi</option>
             <option value="Kabupaten">Kabupaten</option>
             <option value="Kota">Kota</option>
+          </select>
+        </label>
+        <label class="toolbar-field">
+          <span>Instansi</span>
+          <select id="selectInst" class="readable-select" aria-label="Pilih instansi">
+            <option value="all">Semua instansi</option>
           </select>
         </label>
         <label class="toolbar-field">
@@ -554,7 +554,11 @@
         return { instansi: subset.length, good, bad, population: good + bad };
       };
       const profileRow = (label, s, total = false) => `<tr${total ? ' class="total-row"' : ""}><td>${esc(label)}</td><td>${fmt(s.instansi)}</td><td>${fmt(s.population)}</td><td><span class="pill good">${s.good} / ${pctText(s.good, s.population)}</span></td><td><span class="pill bad">${s.bad} / ${pctText(s.bad, s.population)}</span></td></tr>`;
-      body.innerHTML = INST_TYPES.map(type => profileRow(type, summarize(scopeRows.filter(r => r[2] === type)))).join("") + profileRow("Total", summarize(scopeRows), true);
+      const isFiltered = scopeRows.length < rows.length;
+      const typeRows = INST_TYPES
+        .map(type => ({ type, summary: summarize(scopeRows.filter(r => r[2] === type)) }))
+        .filter(item => !isFiltered || item.summary.instansi > 0);
+      body.innerHTML = typeRows.map(item => profileRow(item.type, item.summary)).join("") + profileRow("Total", summarize(scopeRows), true);
     }
 
     function getIndicatorScopedRows() {
@@ -753,10 +757,11 @@
     }
 
     function drawInst() {
-      renderTypeProfile("typeProfileInst", rows, null);
       const selected = document.getElementById("selectInst").value;
       const type = document.getElementById("selectInstType").value;
       const f = document.getElementById("filterStatus").value;
+      const scopedRows = rows.filter(r => (selected === "all" || r[0] === selected) && (type === "all" || r[2] === type));
+      renderTypeProfile("typeProfileInst", scopedRows, null);
       const a = instStats.filter(x => (selected === "all" || x.name === selected) && (type === "all" || x.type === type));
       if (f === "high") a.sort((x, y) => y.good - x.good || x.name.localeCompare(y.name, "id"));
       else if (f === "low") a.sort((x, y) => y.bad - x.bad || x.name.localeCompare(y.name, "id"));
@@ -1143,7 +1148,12 @@
     initSearchableSelect(document.getElementById("selectInd"), "Ketik untuk mencari indikator...");
 
     document.getElementById("selectInst").addEventListener("change", () => { instPage = 1; drawInst(); });
-    document.getElementById("selectInstType").addEventListener("change", () => { instPage = 1; populateInstanceOptions(); drawInst(); });
+    document.getElementById("selectInstType").addEventListener("change", () => {
+      instPage = 1;
+      document.getElementById("selectInst").value = "all";
+      populateInstanceOptions();
+      drawInst();
+    });
     document.getElementById("filterStatus").addEventListener("change", () => { instPage = 1; drawInst(); });
     document.getElementById("selectInd").addEventListener("change", drawIndicators);
     document.getElementById("selectIndType").addEventListener("change", () => { updateRegionControls(); drawIndicators(); });
