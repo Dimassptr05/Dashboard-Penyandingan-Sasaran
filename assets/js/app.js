@@ -766,7 +766,7 @@
     }
     const sId = Number(state.internalSasaranId);
     if (sId === 4) return ["KK"];
-    if (sId === 5) return ["IPP", "OP", "IKK", "ZI"];
+    if (sId === 5) return ["ALL", "IPP", "OP", "IKK", "ZI"];
     if (sId === 3) return ["ALL", ...getS3Indices()];
     return [];
   }
@@ -865,12 +865,19 @@
       }));
     }
     if (sId === 5) {
-      const groups = new Set();
+      const isAll = !state.source || state.source === "ALL";
+      const matched = new Map();
       for (const r of getSasaranRelations(5, "internal")) {
-        if (r.sourceIndex === state.source && r.sourceKelompok) groups.add(r.sourceKelompok);
-        if (r.destIndex === state.source && r.destKelompok) groups.add(r.destKelompok);
+        if ((isAll || r.sourceIndex === state.source) && r.sourceKelompok) {
+          const key = isAll ? `${r.sourceIndex}\u241f${r.sourceKelompok}` : r.sourceKelompok;
+          if (!matched.has(key)) matched.set(key, { id: r.sourceKelompok, inst: r.sourceIndex, name: isAll ? `[${r.sourceIndex}] ${r.sourceKelompok}` : r.sourceKelompok });
+        }
+        if ((isAll || r.destIndex === state.source) && r.destKelompok) {
+          const key = isAll ? `${r.destIndex}\u241f${r.destKelompok}` : r.destKelompok;
+          if (!matched.has(key)) matched.set(key, { id: r.destKelompok, inst: r.destIndex, name: isAll ? `[${r.destIndex}] ${r.destKelompok}` : r.destKelompok });
+        }
       }
-      return [...groups].sort((a, b) => a.localeCompare(b, "id")).map(g => ({ id: g, inst: state.source, name: g }));
+      return [...matched.values()].sort((a, b) => a.name.localeCompare(b.name, "id"));
     }
     if (sId === 3) {
       const s3Rels = getS3InternalLegacy();
@@ -1320,11 +1327,20 @@
     }
 
     if (sId === 5) {
+      const isAllSource = !state.source || state.source === "ALL";
       for (const r of getSasaranRelations(5, "internal")) {
         let src = r;
         let dst = r;
         let reversed = false;
-        if (r.sourceIndex !== state.source && r.destIndex === state.source) {
+        if (isAllSource) {
+          if (state.dest && state.dest !== "ALL") {
+            if (r.destIndex !== state.dest && r.sourceIndex === state.dest) {
+              reversed = true;
+            } else if (r.destIndex !== state.dest) {
+              continue;
+            }
+          }
+        } else if (r.sourceIndex !== state.source && r.destIndex === state.source) {
           reversed = true;
         } else if (r.sourceIndex !== state.source) {
           continue;
@@ -1497,14 +1513,14 @@
         }
       } else {
         if (state.component) {
-          const allS3 = state.activeMenu === "internal" &&
-            Number(state.internalSasaranId) === 3 && state.source === "ALL";
+          const allS3OrS5 = state.activeMenu === "internal" &&
+            (Number(state.internalSasaranId) === 3 || Number(state.internalSasaranId) === 5) && state.source === "ALL";
           if (state.activeMenu === "internal" && Number(state.internalSasaranId) === 4) {
             if (x.sourceAspek !== state.component && x.sourceKelompok !== state.component && x.source !== state.component && x.sourceCode !== state.component) {
               return false;
             }
           } else {
-            if (x.source !== state.component && (!allS3 || x.dest !== state.component)) return false;
+            if (x.source !== state.component && (!allS3OrS5 || x.dest !== state.component)) return false;
           }
         }
         if (state.dest && state.dest !== "ALL" && x.destInst !== state.dest) return false;
@@ -1983,10 +1999,11 @@
       }).join("");
     } else {
       // Sasaran 5 dan lainnya
+      const isAllS5 = sId === 5 && (!state.source || state.source === "ALL");
       rowsHtml = comps.map(comp => {
         let rowTotal = 0;
         const cellsHtml = dests.map(dstCode => {
-          const matches = pairs.filter(p => p.source === comp.id && p.destInst === dstCode);
+          const matches = pairs.filter(p => p.source === comp.id && p.destInst === dstCode && (!isAllS5 || p.sourceInst === comp.inst));
           const cnt = matches.length;
           rowTotal += cnt;
 
@@ -2101,7 +2118,7 @@
     if (dom.topbarSummaryText) {
       dom.topbarSummaryText.textContent = sId === 4
         ? `Sasaran 4: ${pairs.length} Hubungan Keterkaitan (KK)`
-        : `Sasaran 5: ${pairs.length} Pasangan Indikator (${state.source})`;
+        : `Sasaran 5: ${pairs.length} Pasangan Indikator (${state.source === "ALL" ? "Semua Indeks" : state.source})`;
     }
   }
 
