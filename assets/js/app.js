@@ -1751,7 +1751,7 @@
 
   function updateLogicNote() {
     if (!dom.logicNote) return;
-    dom.logicNote.classList.remove("s4dev-logic-note");
+    dom.logicNote.classList.remove("s4dev-logic-note", "hidden");
 
     if (state.activeMenu === "external") {
       const summary = [1, 2, 3, 4, 5].map(id => `${id}: ${getSasaranRelations(id, "external").length}`).join(", ");
@@ -1760,14 +1760,8 @@
     }
 
     if (isSasaran4()) {
-      const devTotal = getS4Relations().length;
-      dom.logicNote.classList.add("s4dev-logic-note");
-      dom.logicNote.innerHTML = `
-        <div class="s4dev-logic-copy">
-          <strong>Cara membaca matriks Sasaran 4</strong>
-          <span>Setiap angka menunjukkan jumlah relasi antarindeks. Data mencakup <b>${devTotal.toLocaleString("id-ID")} relasi antarindeks</b> dari sheet <code>sasaran4.js</code>.</span>
-          <span>Klik angka pada sel untuk meninjau diagram alur dan daftar relasinya.</span>
-        </div>`;
+      dom.logicNote.classList.add("hidden");
+      dom.logicNote.innerHTML = "";
       return;
     }
     const sId = Number(state.internalSasaranId);
@@ -6086,8 +6080,25 @@
       };
     }
 
+    function returnToMatrix() {
+      if (state.activeMenu === "internal" && isSasaran4()) {
+        state.devMatrixMode = "antarindeks";
+        state.devGroup = "ALL";
+        state.source = "ALL";
+        state.component = "";
+        state.dest = "";
+        state.chosenSrc = "";
+        state.chosenInst = "";
+        state.chosenDest = "";
+        state.focusItem = null;
+        state.focusRelation = null;
+        populateFilters();
+      }
+      setStage("matrix");
+    }
+
     // Stepper Button Clicks
-    dom.step1Btn.onclick = () => setStage("matrix");
+    dom.step1Btn.onclick = returnToMatrix;
     dom.step2Btn.onclick = () => {
       const pairs = groupRelations(filteredRelations());
       if (pairs.length > 0 || state.chosenSrc || state.activeStage === "graph" || state.activeStage === "list") {
@@ -6107,19 +6118,19 @@
       if (state.activeStage === "list") {
         setStage("graph");
       } else if (state.activeStage === "graph") {
-        setStage("matrix");
+        returnToMatrix();
       }
     };
 
     // Stage Back Buttons
-    dom.btnBackToMatrixFromGraph.onclick = () => setStage("matrix");
+    dom.btnBackToMatrixFromGraph.onclick = returnToMatrix;
     dom.btnGoToListFromGraph.onclick = () => {
       state.chosenDest = "";
       state.focusItem = null;
       setStage("list");
     };
     dom.btnBackToGraphFromList.onclick = () => setStage("graph");
-    dom.btnBackToMatrixFromList.onclick = () => setStage("matrix");
+    dom.btnBackToMatrixFromList.onclick = returnToMatrix;
 
     // Ekspor CSV
     dom.btnExportCsv.onclick = exportFilteredCsv;
